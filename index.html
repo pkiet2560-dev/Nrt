@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Ball Combat: Real World Weapons</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #121212; font-family: 'Segoe UI', sans-serif; color: white; }
+        canvas { display: block; background: #1a1a1a; }
+        #overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.85); z-index: 10; }
+        .menu-box { background: #2c3e50; padding: 40px; border-radius: 20px; text-align: center; border: 3px solid #34495e; max-width: 500px; }
+        .weapon-select { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin: 20px 0; }
+        .weapon-btn { padding: 15px; background: #34495e; border: 2px solid transparent; border-radius: 10px; color: white; cursor: pointer; transition: 0.3s; }
+        .weapon-btn.active { border-color: #f1c40f; background: #1a252f; }
+        .weapon-btn h3 { margin: 0 0 5px 0; color: #f1c40f; }
+        .weapon-btn p { margin: 0; font-size: 12px; opacity: 0.8; }
+        button#play-btn { padding: 15px 50px; font-size: 24px; cursor: pointer; background: #27ae60; color: white; border: none; border-radius: 10px; font-weight: bold; margin-top: 20px; }
+        #ui { position: absolute; top: 20px; left: 20px; pointer-events: none; display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="overlay">
+        <div class="menu-box">
+            <h1>BALL COMBAT 2D</h1>
+            <p>Chọn loại vũ khí của bạn:</p>
+            <div class="weapon-select">
+                <div class="weapon-btn active" onclick="selectWeapon('KATANA', this)">
+                    <h3>Katana</h3>
+                    <p>Cận chiến: Chém cực mạnh khi va chạm gần.</p>
+                </div>
+                <div class="weapon-btn" onclick="selectWeapon('SHOTGUN', this)">
+                    <h3>Shotgun</h3>
+                    <p>Tầm trung: Bắn ra 3 tia đạn mỗi khi nảy.</p>
+                </div>
+                <div class="weapon-btn" onclick="selectWeapon('SNIPER', this)">
+                    <h3>Sniper</h3>
+                    <p>Tầm xa: Bắn 1 tia xuyên thấu tốc độ cao.</p>
+                </div>
+                <div class="weapon-btn" onclick="selectWeapon('MINE', this)">
+                    <h3>Lựu đạn</h3>
+                    <p>Đặc biệt: Để lại vùng nổ gây sát thương lớn.</p>
+                </div>
+            </div>
+            <button id="play-btn" onclick="startGame()">VÀO TRẬN</button>
+        </div>
+    </div>
+
+    <div id="ui">
+        <h2>Vũ khí: <span id="wp-name">KATANA</span></h2>
+        <h2>Chuông (Stop Time): <span id="charge">0</span>/10</h2>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const ui = document.getElementById('ui');
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let selectedWeapon = 'KATANA';
+let gameActive = false;
+let isStopTime = false;
+let charge = 0;
+let balls = [];
+let waves = [];
+let bullets = [];
+
+function selectWeapon(wp, el) {
+    selectedWeapon = wp;
+    document.querySelectorAll('.weapon-btn').forEach(b => b.classList.remove('active'));
+    el.classList.add('active');
+}
+
+class Bullet {
+    constructor(x, y, vx, vy, ownerColor) {
+        this.x = x; this.y = y; this.vx = vx; this.vy = vy;
+        this.color = ownerColor;
+        this.life = 100;
+    }
+    draw() {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, 4, 0, Math.PI*2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+    }
+    update() {
+        this.x += this.vx; this.y += this.vy;
+        this.life--;
+    }
+}
+
+class Ball {
+    constructor(x, y, radius, color, isPlayer) {
+        this.x = x; this.y = y; this.radius = radius;
+        this.color = color; this.isPlayer = isPlayer;
+        this.vx = (Math.random() - 0.5) * 10;
+        this.vy = (Math.random() - 0.5) * 10;
+        this.hp = 100;
+    }
+
+    draw() {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+        
+        // Vẽ hiệu ứng vũ khí bao quanh
+        if (this.isPlayer) {
+            ctx.strokeStyle = "white";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            if (selectedWeapon === 'KATANA') {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius + 10, 0, Math.PI);
+                ctx.strokeStyle = "#f1c40f";
+                ctx.stroke();
+            }
+        }
+
+        // HP Bar
+        ctx.fillStyle = "#ff0000";
+        ctx.fillRect(this.x - 20, this.y - 35, 40, 5);
+        ctx.fillStyle = "#00ff00";
+        ctx.fillRect(this.x - 20, this.y - 35, (this.hp/100)*40, 5);
+    }
+
+    update() {
+        if (isStopTime && !this.isPlayer) return;
+        this.x += this.vx; this.y += this.vy;
+
+        if (this.x + this.radius > canvas.width || this.x - this.radius < 0) {
+            this.vx *= -1;
+            if(this.isPlayer) fireWeapon(this);
+        }
+        if (this.y + this.radius > canvas.height || this.y - this.radius < 0) {
+            this.vy *= -1;
+            if(this.isPlayer) fireWeapon(this);
+        }
+    }
+}
+
+function fireWeapon(player) {
+    // Mỗi khi nảy tường, vũ khí sẽ kích hoạt
+    charge++;
+    document.getElementById('charge').innerText = Math.min(charge, 10);
+    if(charge >= 10) { activateStopTime(); charge = 0; }
+
+    const speed = 15;
+    if (selectedWeapon === 'SHOTGUN') {
+        for(let i=-1; i<=1; i++) {
+            bullets.push(new Bullet(player.x, player.y, player.vx + i*5, player.vy + i*5, "yellow"));
+        }
+    } else if (selectedWeapon === 'SNIPER') {
+        bullets.push(new Bullet(player.x, player.y, player.vx * 3, player.vy * 3, "cyan"));
+    } else if (selectedWeapon === 'KATANA') {
+        // Katana tạo sóng chấn động rộng hơn khi va chạm
+        waves.push({ x: player.x, y: player.y, r: 0, opacity: 1, damage: 2 });
+    } else if (selectedWeapon === 'MINE') {
+        waves.push({ x: player.x, y: player.y, r: 0, opacity: 1, damage: 10, isStatic: true });
+    }
+}
+
+function activateStopTime() {
+    isStopTime = true;
+    setTimeout(() => isStopTime = false, 3000);
+}
+
+function resolveCollisions() {
+    for (let i = 0; i < balls.length; i++) {
+        for (let j = i + 1; j < balls.length; j++) {
+            let b1 = balls[i]; let b2 = balls[j];
+            let dist = Math.hypot(b1.x - b2.x, b1.y - b2.y);
+            if (dist < b1.radius + b2.radius) {
+                // Va chạm vật lý cơ bản
+                b1.vx *= -1; b1.vy *= -1;
+                b2.vx *= -1; b2.vy *= -1;
+                // Nếu player dùng Katana, gây thêm sát thương khi húc
+                if (b1.isPlayer && selectedWeapon === 'KATANA') b2.hp -= 20;
+            }
+        }
+    }
+}
+
+function startGame() {
+    overlay.style.display = 'none';
+    ui.style.display = 'block';
+    document.getElementById('wp-name').innerText = selectedWeapon;
+    gameActive = true;
+    balls = [new Ball(200, 200, 25, "#00ffcc", true)];
+    for(let i=0; i<6; i++) balls.push(new Ball(Math.random()*canvas.width, Math.random()*canvas.height, 20, "#e74c3c", false));
+    animate();
+}
+
+function animate() {
+    if (!gameActive) return;
+    ctx.fillStyle = isStopTime ? "#2c3e50" : "#1a1a1a";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Cập nhật đạn
+    bullets.forEach((b, i) => {
+        b.update(); b.draw();
+        balls.forEach(target => {
+            if(!target.isPlayer && Math.hypot(b.x - target.x, b.y - target.y) < target.radius) {
+                target.hp -= 15;
+                bullets.splice(i, 1);
+            }
+        });
+        if(b.life <= 0) bullets.splice(i, 1);
+    });
+
+    // Cập nhật sóng âm/nổ
+    waves.forEach((w, i) => {
+        w.r += w.isStatic ? 2 : 10;
+        w.opacity -= 0.02;
+        ctx.beginPath();
+        ctx.arc(w.x, w.y, w.r, 0, Math.PI*2);
+        ctx.strokeStyle = `rgba(255,255,255,${w.opacity})`;
+        ctx.stroke();
+        balls.forEach(b => {
+            if(!b.isPlayer && Math.hypot(b.x - w.x, b.y - w.y) < w.r + b.radius) b.hp -= w.damage;
+        });
+        if(w.opacity <= 0) waves.splice(i, 1);
+    });
+
+    resolveCollisions();
+    balls.forEach((b, i) => {
+        b.update(); b.draw();
+        if(b.hp <= 0 && !b.isPlayer) balls.splice(i, 1);
+        if(b.hp <= 0 && b.isPlayer) { alert("Bạn đã bị tiêu diệt!"); location.reload(); }
+    });
+
+    if(balls.length === 1) { alert("Victory!"); location.reload(); }
+    requestAnimationFrame(animate);
+}
+</script>
+</body>
+</html>
